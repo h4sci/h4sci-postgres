@@ -1,0 +1,505 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Postgres for Scientists — Hacking for Science</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@5.1.0/dist/reveal.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@5.1.0/dist/theme/white.css" id="reveal-base-theme" />
+  <link rel="stylesheet" href="css/h4sci.css" />
+</head>
+<body>
+
+  <button class="dark-toggle" id="darkToggle" aria-label="Toggle dark mode">DARK</button>
+
+  <div class="reveal">
+    <div class="slides">
+
+      <!-- 1. Title -->
+      <section class="title">
+        <img class="h4sci-logo logo-light" src="images/h4sci-logo-light.svg" alt="Hacking for Science" />
+        <img class="h4sci-logo logo-dark"  src="images/h4sci-logo-dark.svg"  alt="Hacking for Science" />
+        <h1>Postgres for Scientists.</h1>
+        <p class="lede">A long archive, a standard interface, a shared database — on your laptop first.</p>
+        <span class="byline">
+          <span>Hacking for Science</span><span>2026-12-01</span><span>h4sci.github.io</span>
+        </span>
+      </section>
+
+      <!-- 2. Motivation — section intro + four slides -->
+      <section>
+        <section>
+          <div class="tick-marks"><i></i><i></i><i></i></div>
+          <span class="chapter">§ 1 — Motivation</span>
+          <h2>Why Postgres?</h2>
+          <p class="lede">Four reasons we keep reaching for it in research code — before the Jupyter notebook grows a database shape of its own.</p>
+          <span class="footer-slug">h4sci · postgres</span>
+        </section>
+
+        <section>
+          <div class="tick-marks"><i></i><i></i><i></i></div>
+          <h2>A long, flexible archive</h2>
+          <p>Tables hold the facts. Views, functions, and procedures hold the derivations — versioned next to the data, not scattered across scripts.</p>
+          <pre><code class="language-sql" data-line-numbers>CREATE VIEW v_team_record AS
+SELECT t.abbr,
+       SUM( (g.home_team_id = t.team_id
+             AND g.home_score &gt; g.away_score)::int
+          + (g.away_team_id = t.team_id
+             AND g.away_score &gt; g.home_score)::int ) AS wins
+FROM teams t
+JOIN games g ON t.team_id IN (g.home_team_id, g.away_team_id)
+GROUP BY t.abbr;</code></pre>
+          <p style="margin-top:14px"><strong>Why <code>SUM</code>?</strong> Each boolean <code>(home_team_id = t.team_id AND home_score &gt; away_score)</code> evaluates to <code>TRUE</code> or <code>FALSE</code>. The <code>::int</code> cast turns it into <code>1</code> or <code>0</code>. <code>SUM</code> then counts the ones — once as the home team, once as the away team — giving the team's total wins. <code>GROUP BY t.abbr</code> does this per team.</p>
+          <span class="footer-slug">h4sci · postgres</span>
+        </section>
+
+        <section>
+          <div class="tick-marks"><i></i><i></i><i></i></div>
+          <h2>SQL is the interface</h2>
+          <p>One query language, dozens of clients. Scientists on R, Python, DuckDB, or plain <code>psql</code> all read the same database.</p>
+          <ul>
+            <li><code>psql</code> on the terminal for quick inspection.</li>
+            <li><code>DBI</code> / <code>RPostgres</code> from R, <code>psycopg</code> from Python.</li>
+            <li><code>duckdb</code> attaches Postgres as a foreign database for ad-hoc analytics.</li>
+          </ul>
+          <span class="footer-slug">h4sci · postgres</span>
+        </section>
+
+        <section>
+          <div class="tick-marks"><i></i><i></i><i></i></div>
+          <h2>Granular access control</h2>
+          <p>Roles decide who connects. Row-level security decides which rows they see. A collaborator never gets a CSV dump by accident.</p>
+          <pre><code class="language-sql" data-line-numbers>CREATE ROLE analyst LOGIN PASSWORD '...';
+GRANT CONNECT ON DATABASE nba TO analyst;
+GRANT USAGE ON SCHEMA public TO analyst;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO analyst;
+
+ALTER TABLE player_game_stats ENABLE ROW LEVEL SECURITY;
+CREATE POLICY only_public_games ON player_game_stats
+  FOR SELECT TO analyst
+  USING (game_id IN (SELECT game_id FROM games WHERE is_playoff));</code></pre>
+          <span class="footer-slug">h4sci · postgres</span>
+        </section>
+
+        <section>
+          <div class="tick-marks"><i></i><i></i><i></i></div>
+          <h2>Shared, concurrent, authoritative</h2>
+          <p>One server, many writers. MVCC handles the concurrency so two students editing the same table do not corrupt each other's work — and no one argues about which CSV was the last one.</p>
+          <span class="footer-slug">h4sci · postgres</span>
+        </section>
+      </section>
+
+      <!-- 3. Container setup -->
+      <section>
+        <section>
+          <div class="tick-marks"><i></i><i></i><i></i></div>
+          <span class="chapter">§ 2 — Setup</span>
+          <h2>Postgres in a container.</h2>
+          <p class="lede">One <code>docker compose up</code>. Data persists in a named volume. Port 5432 reachable from the host.</p>
+          <span class="footer-slug">h4sci · postgres</span>
+        </section>
+
+        <section>
+          <div class="tick-marks"><i></i><i></i><i></i></div>
+          <h2>docker-compose.yml</h2>
+          <pre><code class="language-yaml" data-line-numbers>services:
+  db:
+    image: postgres:16.6-bookworm
+    container_name: h4sci-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-h4sci}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme}
+      POSTGRES_DB: ${POSTGRES_DB:-nba}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./init:/docker-entrypoint-initdb.d:ro
+
+volumes:
+  pgdata:
+    name: h4sci_pgdata</code></pre>
+          <p class="caption">PINNED IMAGE · NAMED VOLUME · INIT SCRIPTS MOUNTED READ-ONLY</p>
+          <span class="footer-slug">h4sci · postgres</span>
+        </section>
+
+        <section>
+          <div class="tick-marks"><i></i><i></i><i></i></div>
+          <h2>Persistence</h2>
+          <p>The named volume <code>pgdata</code> lives outside the container. Tearing the container down and bringing it back keeps the schema and rows intact.</p>
+          <ul>
+            <li>Container data path: <code>/var/lib/postgresql/data</code>.</li>
+            <li>Host-visible volume: <code>docker volume inspect h4sci_pgdata</code>.</li>
+            <li>Backups: <code>docker exec … pg_dump</code> into a file under version control.</li>
+          </ul>
+          <span class="footer-slug">h4sci · postgres</span>
+        </section>
+
+        <section>
+          <div class="tick-marks"><i></i><i></i><i></i></div>
+          <h2>Port, host, VPN</h2>
+          <p>On a laptop, map <code>5432:5432</code> and connect to <code>localhost</code>. On a Hetzner VPS, keep the port firewalled and reach it over Tailscale or WireGuard — never on the open internet.</p>
+          <pre><code class="language-bash" data-line-numbers># laptop — direct
+psql -h localhost -p 5432 -U h4sci -d nba
+
+# VPS — via VPN only
+psql -h 100.64.1.7 -p 5432 -U h4sci -d nba</code></pre>
+          <span class="footer-slug">h4sci · postgres</span>
+        </section>
+      </section>
+
+      <!-- 4. SQL structure — NBA schema -->
+      <section>
+        <section>
+          <div class="tick-marks"><i></i><i></i><i></i></div>
+          <span class="chapter">§ 3 — Schema</span>
+          <h2>Model the facts, not the spreadsheet.</h2>
+          <p class="lede">Third normal form for the structured parts. Long format for repeated measurements. JSONB for the irregular tail.</p>
+          <span class="footer-slug">h4sci · postgres</span>
+        </section>
+
+        <section>
+          <div class="tick-marks"><i></i><i></i><i></i></div>
+          <h2>3NF — every column depends on its key</h2>
+          <p>The NBA example: <code>conferences → divisions → teams → team_seasons → games</code>. A team's city belongs on the team, not on each game.</p>
+          <pre><code class="language-sql" data-line-numbers>CREATE TABLE conferences (
+  conference_id SMALLSERIAL PRIMARY KEY,
+  name          TEXT NOT NULL UNIQUE
+);
+
+CREATE TABLE divisions (
+  division_id   SMALLSERIAL PRIMARY KEY,
+  name          TEXT NOT NULL,
+  conference_id SMALLINT NOT NULL REFERENCES conferences
+);
+
+CREATE TABLE teams (
+  team_id      SERIAL PRIMARY KEY,
+  abbr         CHAR(3) NOT NULL UNIQUE,
+  name         TEXT NOT NULL,
+  city         TEXT NOT NULL,
+  state        CHAR(2),
+  division_id  SMALLINT NOT NULL REFERENCES divisions,
+  founded_year SMALLINT
+);
+
+CREATE TABLE team_seasons (
+  team_id        INT  REFERENCES teams,
+  season_id      SMALLINT REFERENCES seasons,
+  home_arena_id  INT  REFERENCES arenas,
+  head_coach     TEXT,
+  PRIMARY KEY (team_id, season_id)
+);</code></pre>
+          <span class="footer-slug">h4sci · postgres</span>
+        </section>
+
+        <section>
+          <div class="tick-marks"><i></i><i></i><i></i></div>
+          <h2>Long format, wide view</h2>
+          <p>One row per <code>(game, player, stat)</code>. New stats need no migration. The wide view rebuilds the familiar box score on the fly.</p>
+          <pre><code class="language-sql" data-line-numbers>CREATE TABLE player_game_stats (
+  game_id    INT  NOT NULL REFERENCES games,
+  player_id  INT  NOT NULL REFERENCES players,
+  stat_code  TEXT NOT NULL REFERENCES stat_codes,
+  stat_value NUMERIC NOT NULL,
+  PRIMARY KEY (game_id, player_id, stat_code)
+);
+
+CREATE VIEW v_player_game_box AS
+SELECT game_id, player_id,
+       MAX(stat_value) FILTER (WHERE stat_code = 'MIN')  AS min,
+       MAX(stat_value) FILTER (WHERE stat_code = 'PTS')  AS pts,
+       MAX(stat_value) FILTER (WHERE stat_code = 'REB')  AS reb,
+       MAX(stat_value) FILTER (WHERE stat_code = 'AST')  AS ast,
+       MAX(stat_value) FILTER (WHERE stat_code = 'STL')  AS stl,
+       MAX(stat_value) FILTER (WHERE stat_code = 'BLK')  AS blk,
+       MAX(stat_value) FILTER (WHERE stat_code = 'FG3M') AS fg3m
+FROM player_game_stats
+GROUP BY game_id, player_id;</code></pre>
+          <p class="caption">CONDITIONAL AGGREGATION · ONE ROW PER (GAME, PLAYER)</p>
+          <span class="footer-slug">h4sci · postgres</span>
+        </section>
+
+        <section>
+          <div class="tick-marks"><i></i><i></i><i></i></div>
+          <h2>JSONB for play-by-play</h2>
+          <p>Events are irregular, high cardinality, schema-flexible. JSONB keeps them typed at the boundary and queryable with a GIN index — a timeseries store inside the RDBMS.</p>
+          <p class="caption" style="margin-top:4px">WHAT'S ACTUALLY IN THE <code>payload</code> COLUMN — ONE JSON OBJECT PER ROW:</p>
+          <pre><code class="language-json" data-line-numbers>{ "player_id": 1,  "shot_type": "jump", "distance_ft": 18, "pts": 2 }
+{ "player_id": 9,  "rebound_type": "defensive" }
+{ "player_id": 10, "turnover_type": "bad_pass", "stolen_by": 6 }</code></pre>
+          <p>Shape varies per <code>event_type</code>. No migration when a new field appears — just insert it into the payload.</p>
+          <pre><code class="language-sql" data-line-numbers>CREATE TABLE game_events (
+  event_id   BIGSERIAL PRIMARY KEY,
+  game_id    TEXT     NOT NULL REFERENCES games,
+  period     SMALLINT NOT NULL,
+  game_clock INTERVAL NOT NULL,
+  event_type TEXT     NOT NULL,
+  payload    JSONB    NOT NULL
+);
+CREATE INDEX ON game_events USING GIN (payload jsonb_path_ops);
+
+-- every made shot by Jokić (player_id = 1) in Game 5 from 15+ ft
+SELECT period, game_clock,
+       payload-&gt;&gt;'shot_type'   AS shot_type,
+       payload-&gt;&gt;'distance_ft' AS distance_ft
+FROM   game_events
+WHERE  game_id   = 'FIN2023G5'
+  AND  event_type = 'shot_made'
+  AND  payload @&gt; '{"player_id": 1}'
+  AND  (payload-&gt;&gt;'distance_ft')::numeric &gt;= 15;</code></pre>
+          <span class="footer-slug">h4sci · postgres</span>
+        </section>
+
+      </section>
+
+      <!-- 5. Views -->
+      <section>
+        <section>
+          <div class="tick-marks"><i></i><i></i><i></i></div>
+          <span class="chapter">§ 4 — Views</span>
+          <h2>A saved SELECT, named like a table.</h2>
+          <p class="lede">Views do not duplicate storage. Each query re-runs the SELECT behind the name. Permissions and row-level security attach to the view as if it were a table.</p>
+          <span class="footer-slug">h4sci · postgres</span>
+        </section>
+
+        <section>
+          <div class="tick-marks"><i></i><i></i><i></i></div>
+          <h2>What views do in this project</h2>
+          <ul>
+            <li><code>v_player_game_box</code> — reshapes long-format stats into a wide box score. No second copy of the data.</li>
+            <li><code>v_games</code> — joins team and arena names onto game rows, so humans can read them without memorising ids.</li>
+            <li><code>v_long_shots</code> — filters JSONB play-by-play to shots from 15+ ft. The JSON stays raw; the view projects it.</li>
+          </ul>
+          <pre><code class="language-sql" data-line-numbers>SELECT player_name, pts, reb, ast
+FROM   nba.v_player_game_box
+WHERE  game_id = 'FIN2023G5'
+ORDER  BY pts DESC;</code></pre>
+          <span class="footer-slug">h4sci · postgres</span>
+        </section>
+
+        <section>
+          <div class="tick-marks"><i></i><i></i><i></i></div>
+          <h2>Materialized or not?</h2>
+          <p>A plain <code>VIEW</code> is recomputed on every query — always fresh, never cached. A <code>MATERIALIZED VIEW</code> stores the result and only updates when you <code>REFRESH</code> it. Reach for materialized when the SELECT is expensive and the data can lag.</p>
+          <pre><code class="language-sql" data-line-numbers>CREATE MATERIALIZED VIEW mv_team_record AS
+SELECT ... FROM games JOIN teams ...;
+
+REFRESH MATERIALIZED VIEW mv_team_record;   -- nightly, say</code></pre>
+          <span class="footer-slug">h4sci · postgres</span>
+        </section>
+      </section>
+
+      <!-- 6. Why normalize? -->
+      <section>
+        <section>
+          <div class="tick-marks"><i></i><i></i><i></i></div>
+          <span class="chapter">§ 5 — Why normalize?</span>
+          <h2>Why store <code>team_id = 16</code> instead of <code>'Denver Nuggets'</code>?</h2>
+          <p class="lede">Readable text in every row feels easier at first. Three things make the integer FK win — correctness, size, and trust in the data.</p>
+          <span class="footer-slug">h4sci · postgres</span>
+        </section>
+
+        <section>
+          <div class="tick-marks"><i></i><i></i><i></i></div>
+          <h2>Correctness and updates</h2>
+          <p>When a team renames or relocates, one row changes. Every game, every roster entry, every derived view follows automatically.</p>
+          <pre><code class="language-sql" data-line-numbers>-- team moves. one write, done.
+UPDATE nba.teams
+   SET city = 'Inglewood'
+ WHERE abbr = 'LAC';
+
+-- with a text column instead, you would hunt down
+-- thousands of game rows and risk missing one.</code></pre>
+          <span class="footer-slug">h4sci · postgres</span>
+        </section>
+
+        <section>
+          <div class="tick-marks"><i></i><i></i><i></i></div>
+          <h2>Storage and indexes</h2>
+          <p>A <code>SMALLINT</code> foreign key is 2 bytes. <code>'Oklahoma City Thunder'</code> is 21. Over a million game-player stat rows that gap is real, and integer joins index better than text joins.</p>
+          <ul>
+            <li>Narrow rows → more rows per page → fewer disk reads.</li>
+            <li>Integer B-tree is faster to compare than variable-length text.</li>
+            <li>Foreign key columns sit naturally inside composite indexes.</li>
+          </ul>
+          <span class="footer-slug">h4sci · postgres</span>
+        </section>
+
+        <section>
+          <div class="tick-marks"><i></i><i></i><i></i></div>
+          <h2>Constraints enforce truth</h2>
+          <p>A <code>REFERENCES teams</code> clause means <code>team_id = 999</code> fails at insert time. A typo in a text column — <code>'Denver Nuggest'</code> — would silently split your data into two cities that look the same to humans and different to the database.</p>
+          <pre><code class="language-sql" data-line-numbers>-- denormalized (bad):
+CREATE TABLE games_flat (
+  home_team_name TEXT,
+  home_team_city TEXT,
+  home_arena_name TEXT,
+  ...
+);
+
+-- normalized (good):
+CREATE TABLE games (
+  home_team_id SMALLINT NOT NULL REFERENCES teams,
+  away_team_id SMALLINT NOT NULL REFERENCES teams,
+  arena_id     INTEGER  NOT NULL REFERENCES arenas,
+  ...
+);</code></pre>
+          <p class="caption">READABILITY IS A VIEW CONCERN · STORAGE IS A TABLE CONCERN</p>
+          <span class="footer-slug">h4sci · postgres</span>
+        </section>
+      </section>
+
+      <!-- 7. Data & reproducibility -->
+      <section>
+        <section>
+          <div class="tick-marks"><i></i><i></i><i></i></div>
+          <span class="chapter">§ 6 — Data &amp; reproducibility</span>
+          <h2>Where the numbers come from.</h2>
+          <ul>
+            <li><a href="https://www.basketball-reference.com/">basketball-reference.com</a> — team founding years, 2022-23 standings, 2023 Finals game dates and scores.</li>
+            <li><a href="https://www.basketball-reference.com/boxscores/202306120DEN.html">basketball-reference.com/boxscores/202306120DEN.html</a> — Game 5 box score.</li>
+            <li>Team and arena details from team websites and Wikipedia (public).</li>
+            <li>Player heights, weights, and birth dates from basketball-reference.com player pages.</li>
+          </ul>
+          <span class="footer-slug">h4sci · postgres</span>
+        </section>
+
+        <section>
+          <div class="tick-marks"><i></i><i></i><i></i></div>
+          <h2>Reproduce the database</h2>
+          <p>Every row of seed data lives in <code>init/02_seed.sql</code>, checked into git. No API key, no scraper, no network call. Resetting the volume replays the init scripts on an empty <code>pgdata</code>.</p>
+          <pre><code class="language-bash" data-line-numbers>docker compose down -v     # drop the named volume
+docker compose up -d       # re-runs init/*.sql on a fresh pgdata
+docker compose logs -f db  # watch init happen</code></pre>
+          <p class="caption">EVERY STUDENT GETS THE SAME 30 TEAMS, THE SAME 5 FINALS GAMES, THE SAME GAME 5 BOX SCORE.</p>
+          <span class="footer-slug">h4sci · postgres</span>
+        </section>
+      </section>
+
+      <!-- 8. Takeaway -->
+      <section>
+        <div class="tick-marks"><i></i><i></i><i></i></div>
+        <h2>What to take home</h2>
+        <ul>
+          <li>Postgres is a long-lived archive — not a cache for a notebook.</li>
+          <li>Normalize the stable parts; use long format and JSONB where the shape wiggles.</li>
+          <li>Views give humans the shape they want without a second copy of the data.</li>
+          <li>Run it in a container on your laptop; promote the same compose file to a VPS.</li>
+        </ul>
+        <p class="lede" style="margin-top:36px">The database you start with on day one can be the database you cite in the paper.</p>
+        <span class="footer-slug">h4sci · postgres · fin</span>
+      </section>
+
+      <!-- 9. Bonus — DuckDB -->
+      <section class="bonus-cover" data-background-color="#000">
+        <div class="quack-stream">quack · quack · quack · quack · quack · quack · quack · quack · quack · quack · quack · quack · quack · quack · quack · quack · quack · quack · quack · quack · quack · quack · quack</div>
+        <img class="duckdb-logo" src="images/duckdb-logo.svg" alt="DuckDB" />
+        <h1 class="bonus-h1">Bonus Round<span class="bonus-dot">.</span></h1>
+        <p class="bonus-lede">Point DuckDB at your Postgres and the <em>same</em> data grows new tricks — profiles, pivots, parquet.</p>
+      </section>
+
+      <section>
+        <div class="tick-marks"><i></i><i></i><i></i></div>
+        <h2>DuckDB on top of Postgres <span class="quack-tag">quack.</span></h2>
+        <p>Postgres keeps the facts. DuckDB attaches read-only and brings its vectorized engine, <code>SUMMARIZE</code>, <code>PIVOT</code>, and native Parquet.</p>
+        <pre><code class="language-bash" data-line-numbers>./scripts/duckdb_attach.sh
+# D  USE pg.nba;
+# D  SHOW TABLES;</code></pre>
+        <pre><code class="language-sql" data-line-numbers>-- 1a. Filtered SUMMARIZE: the distribution of ASSISTS
+--     across every (game, player) row in the archive.
+SUMMARIZE (SELECT stat_value AS assists
+           FROM player_game_stats
+           WHERE stat_code = 'AST');
+
+-- 2a. PIVOT + JOIN: wide box score, human-readable names.
+SELECT p.first_name || ' ' || p.last_name AS player,
+       b.PTS, b.REB, b.AST, b.FG3M
+FROM (PIVOT (SELECT * FROM player_game_stats
+             WHERE game_id = 'FIN2023G5')
+        ON stat_code
+        USING SUM(stat_value)
+        GROUP BY player_id) b
+JOIN players p USING (player_id)
+ORDER BY b.PTS DESC NULLS LAST
+LIMIT 10;</code></pre>
+        <span class="footer-slug">h4sci · postgres · bonus</span>
+      </section>
+
+      <section>
+        <div class="tick-marks"><i></i><i></i><i></i></div>
+        <h2>Where should the view live?</h2>
+        <p>Both engines let you save a <code>CREATE VIEW</code>. The right home depends on who benefits.</p>
+        <table class="compare">
+          <thead><tr><th>Put it in <strong>Postgres</strong> when…</th><th>Keep it in <strong>DuckDB</strong> when…</th></tr></thead>
+          <tbody>
+            <tr>
+              <td>The shape is durable — the box score, the standings, the roster snapshot — and every client should see it.</td>
+              <td>You are exploring. One-off reshapes, ad-hoc <code>PIVOT</code>s, a quick <code>SUMMARIZE</code> during an analysis session.</td>
+            </tr>
+            <tr>
+              <td>You need permissions, row-level security, or constraints to attach to the view.</td>
+              <td>You want to mix Postgres with a local CSV or Parquet file — only DuckDB sees both.</td>
+            </tr>
+            <tr>
+              <td>Materialization is cheap — <code>REFRESH MATERIALIZED VIEW</code> keeps a nightly snapshot.</td>
+              <td>The view is ephemeral — it disappears with the session, and that is fine.</td>
+            </tr>
+          </tbody>
+        </table>
+        <p class="caption" style="margin-top:14px">RULE OF THUMB · POSTGRES FOR ARCHIVE · DUCKDB FOR ANALYSIS</p>
+        <span class="footer-slug">h4sci · postgres · bonus</span>
+      </section>
+
+      <section class="bonus-outro" data-background-color="#000">
+        <img class="duckdb-logo small" src="images/duckdb-logo.svg" alt="DuckDB" />
+        <p class="quack-big">QUACK.</p>
+        <p class="bonus-lede">That's it. Store long, read wide, archive the SQL next to the data — and when you need to slice fast, let the duck in.</p>
+        <span class="footer-slug">h4sci · postgres · fin</span>
+      </section>
+
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/reveal.js@5.1.0/dist/reveal.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/reveal.js@5.1.0/plugin/highlight/highlight.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/reveal.js@5.1.0/plugin/notes/notes.js"></script>
+
+  <script>
+    const deck = new Reveal({
+      hash: true,
+      slideNumber: 'c/t',
+      controls: true,
+      progress: true,
+      transition: 'fade',
+      transitionSpeed: 'fast',
+      backgroundTransition: 'none',
+      center: false,
+      width: 1280,
+      height: 800,
+      margin: 0.04,
+      plugins: [ RevealHighlight, RevealNotes ]
+    });
+    deck.initialize();
+
+    // Dark mode toggle — simple CSS variable swap.
+    const root   = document.documentElement;
+    const btn    = document.getElementById('darkToggle');
+    const stored = localStorage.getItem('h4sci-theme');
+    if (stored === 'dark') { root.classList.add('dark'); btn.textContent = 'LIGHT'; }
+
+    btn.addEventListener('click', () => {
+      const isDark = root.classList.toggle('dark');
+      btn.textContent = isDark ? 'LIGHT' : 'DARK';
+      localStorage.setItem('h4sci-theme', isDark ? 'dark' : 'light');
+    });
+  </script>
+</body>
+</html>

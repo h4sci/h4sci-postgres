@@ -1,0 +1,69 @@
+# ---------------------------------------------------------------
+# h4sci-postgres — git ignores
+# ---------------------------------------------------------------
+
+# Secrets / local env
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+
+# OS cruft
+.DS_Store
+.AppleDouble
+.LSOverride
+Thumbs.db
+ehthumbs.db
+desktop.ini
+
+# Editors / IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.nvimlog
+.history/
+
+# Logs
+*.log
+logs/
+
+# Python (in case anyone writes a loader)
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# Node / reveal.js (only if someone goes local instead of CDN)
+node_modules/
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
+.cache/
+dist/
+build/
+
+# Docker / Postgres volume (should live in a named volume, not a host dir —
+# but ignore the common accidental host-dir case too)
+pgdata/
+data/pgdata/
+
+# Backups & dumps
+*.bak
+*.dump
+*.sql.gz
+*.tar.gz
+
+# Artifacts from the duckdb banner examples
+*.parquet
+*.csv.gz
+
+# Local tool state (Claude Code, direnv, etc.)
+.claude/
+.direnv/
+.envrc.local

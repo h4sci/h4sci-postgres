@@ -34,7 +34,10 @@ jobs:
       - name: Setup Pages
         uses: actions/configure-pages@v5
       - name: Upload artifact
-        uses: actions/upload-pages-artifact@v5
+        # NOTE: pinned to v4 on purpose. v5 bundles upload-artifact@v7
+        # which deploy-pages@v5's listArtifacts() returns 0 for today.
+        # v4 bundles upload-artifact@v4.6.2, which the deploy step sees.
+        uses: actions/upload-pages-artifact@v4
         with:
           # Upload just the slides folder
           path: './slides'
